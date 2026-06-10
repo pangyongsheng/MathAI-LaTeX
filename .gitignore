@@ -13,10 +13,7 @@ dist/
 venv/
 
 # 数据与产物
-data/raw/
-data/processed/
-data/augmented/
-data/annotations/         # 标注数据默认不进 git（含个人手写）
+data                      # 所有数据（标注 / 原始 / 预处理）都不进 git
 outputs/
 !outputs/.gitkeep
 
