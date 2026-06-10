@@ -1,0 +1,53 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+
+# 虚拟环境
+.venv/
+venv/
+
+# 数据与产物
+data/raw/
+data/processed/
+data/augmented/
+data/annotations/         # 标注数据默认不进 git（含个人手写）
+outputs/
+!outputs/.gitkeep
+
+# 模型权重
+*.h5
+*.keras
+*.pb
+*.bin                    # 包括 TF.js 的 weights.bin
+*.onnx
+checkpoints/
+
+# TF.js 模型目录（model.json 可选保留，bin 太大）
+web/frontend/public/models/
+
+# Vite 缓存
+web/frontend/.vite/
+web/frontend/dist/
+
+# Web
+web/frontend/node_modules/
+web/backend/__pycache__/
+web/backend/.venv/
+
+# 系统
+.DS_Store
+.idea/
+
+# 环境变量
+.env
+.env.local
+
+# 日志
+*.log
+logs/

@@ -1,0 +1,7 @@
+# Web 后端独立依赖（主项目依赖通过 environment.yml 安装）
+# 部署到生产时可以用这个文件做最小化安装
+fastapi>=0.110
+uvicorn[standard]>=0.27
+python-multipart>=0.0.9
+httpx>=0.27
+python-dotenv>=1.0

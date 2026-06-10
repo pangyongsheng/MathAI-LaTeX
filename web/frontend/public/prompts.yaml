@@ -1,0 +1,111 @@
+# 训练用的公式清单 - 可以随时手动修改
+# 用法：标注页面会从这里随机抽题给你抄写
+
+formulas:
+  # ===== 基础符号 =====
+  - id: digit-0
+    latex: "0"
+    category: 基础
+
+  - id: digit-7
+    latex: "7"
+    category: 基础
+
+  - id: letter-x
+    latex: "x"
+    category: 基础
+
+  - id: letter-y
+    latex: "y"
+    category: 基础
+
+  - id: letter-n
+    latex: "n"
+    category: 基础
+
+  - id: letter-a
+    latex: "a"
+    category: 基础
+
+  # ===== 简单运算 =====
+  - id: x-plus-1
+    latex: "x + 1"
+    category: 简单运算
+
+  - id: two-x
+    latex: "2x"
+    category: 简单运算
+
+  - id: x-minus-1
+    latex: "x - 1"
+    category: 简单运算
+
+  # ===== 指数 / 上下标 =====
+  - id: x-squared
+    latex: "x^{2}"
+    category: 指数
+
+  - id: x-cubed
+    latex: "x^{3}"
+    category: 指数
+
+  - id: x-sub-n
+    latex: "x_{n}"
+    category: 指数
+
+  - id: e-power-x
+    latex: "e^{x}"
+    category: 指数
+
+  # ===== 分式 =====
+  - id: half
+    latex: '\frac{1}{2}'
+    category: 分式
+
+  - id: a-over-b
+    latex: '\frac{a}{b}'
+    category: 分式
+
+  - id: x-plus-1-over-x
+    latex: '\frac{x+1}{x}'
+    category: 分式
+
+  # ===== 根号 =====
+  - id: sqrt-x
+    latex: '\sqrt{x}'
+    category: 根号
+
+  - id: sqrt-x-plus-1
+    latex: '\sqrt{x+1}'
+    category: 根号
+
+  # ===== 求和 / 积分 =====
+  - id: sum-1-to-n
+    latex: '\sum_{i=1}^{n} i'
+    category: 求和
+
+  - id: integral-0-1
+    latex: '\int_{0}^{1} x \, dx'
+    category: 积分
+
+  # ===== 三角函数 =====
+  - id: sin-x
+    latex: '\sin(x)'
+    category: 三角函数
+
+  - id: cos-x
+    latex: '\cos(x)'
+    category: 三角函数
+
+  # ===== 复合公式 =====
+  - id: quadratic
+    latex: "x^{2} + 2x + 1"
+    category: 复合
+
+  - id: binomial
+    latex: "(a + b)^{2}"
+    category: 复合
+
+  - id: fraction-with-sqrt
+    latex: '\frac{\sqrt{x}}{2}'
+    category: 复合
