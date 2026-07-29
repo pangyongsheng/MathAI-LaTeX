@@ -13,7 +13,7 @@ dist/
 venv/
 
 # 数据与产物
-data                      # 所有数据（标注 / 原始 / 预处理）都不进 git
+data/
 outputs/
 !outputs/.gitkeep
 

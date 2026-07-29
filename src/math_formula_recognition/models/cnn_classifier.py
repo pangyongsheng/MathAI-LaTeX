@@ -1,70 +1,57 @@
-"""用于 MNIST 的简单 CNN 分类器。
+"""用于 MNIST 的简单 CNN 分类器（PyTorch 版）。
 
-结构：
-  Conv(32) → MaxPool → Conv(64) → MaxPool → Flatten → Dense(128) → Dropout → Dense(num_classes)
+结构等价于原 Keras Sequential：
+  Conv(32) → Conv(32) → MaxPool →
+  Conv(64) → Conv(64) → MaxPool →
+  Flatten → Dense(128) → Dropout → Dense(num_classes)
 
-参数量 ~100K，能在 CPU 上 5 分钟内训到 >98% 准确率。
+输入约定：CHW  (N, 1, 28, 28) float32，值域 [0,1]（训练时还会做 Normalize）。
+forward() 返回 logits（不带 softmax），CrossEntropyLoss 接收 logits。
+forward_with_softmax() 用于 ONNX 导出，前端拿到的就是概率。
 """
 
 from __future__ import annotations
 
-import tensorflow as tf
-from tensorflow.keras import layers, models
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
 
 
-def build_cnn_classifier(
-    input_shape: tuple[int, int, int] = (28, 28, 1),
-    num_classes: int = 10,
-    dropout: float = 0.3,
-) -> tf.keras.Model:
-    """
-    构建用于灰度图分类的简单 CNN。
+class CNNClassifier(nn.Module):
+    def __init__(self, num_classes: int = 10, dropout: float = 0.3) -> None:
+        super().__init__()
+        self.features = nn.Sequential(
+            nn.Conv2d(1, 32, kernel_size=3, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(32, 32, kernel_size=3, padding=1),
+            nn.ReLU(inplace=True),
+            nn.MaxPool2d(2),
+            nn.Conv2d(32, 64, kernel_size=3, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, kernel_size=3, padding=1),
+            nn.ReLU(inplace=True),
+            nn.MaxPool2d(2),
+        )
+        self.classifier = nn.Sequential(
+            nn.Flatten(),
+            nn.Linear(64 * 7 * 7, 128),
+            nn.ReLU(inplace=True),
+            nn.Dropout(dropout),
+            nn.Linear(128, num_classes),
+        )
 
-    Args:
-        input_shape: 输入形状 (H, W, C)
-        num_classes: 类别数
-        dropout: Dropout 比例
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.classifier(self.features(x))
 
-    Returns:
-        未编译的 Keras Model
-    """
-    model = models.Sequential(
-        [
-            layers.Input(shape=input_shape),
-            # 第一个卷积块
-            layers.Conv2D(32, kernel_size=3, padding="same", activation="relu"),
-            layers.Conv2D(32, kernel_size=3, padding="same", activation="relu"),
-            layers.MaxPooling2D(pool_size=2),
-            # 第二个卷积块
-            layers.Conv2D(64, kernel_size=3, padding="same", activation="relu"),
-            layers.Conv2D(64, kernel_size=3, padding="same", activation="relu"),
-            layers.MaxPooling2D(pool_size=2),
-            # 全连接
-            layers.Flatten(),
-            layers.Dense(128, activation="relu"),
-            layers.Dropout(dropout),
-            layers.Dense(num_classes, activation="softmax"),
-        ],
-        name="cnn_classifier",
-    )
-    return model
-
-
-def compile_model(
-    model: tf.keras.Model,
-    learning_rate: float = 1e-3,
-) -> tf.keras.Model:
-    """编译模型（方便单独测试和复用）。"""
-    model.compile(
-        optimizer=tf.keras.optimizers.Adam(learning_rate=learning_rate),
-        loss="sparse_categorical_crossentropy",
-        metrics=["accuracy"],
-    )
-    return model
+    def forward_with_softmax(self, x: torch.Tensor) -> torch.Tensor:
+        return F.softmax(self.forward(x), dim=1)
 
 
 if __name__ == "__main__":
-    # 快速 sanity check
-    m = build_cnn_classifier()
-    m = compile_model(m)
-    m.summary()
+    # quick sanity check
+    m = CNNClassifier()
+    m.eval()
+    with torch.no_grad():
+        out = m(torch.zeros(1, 1, 28, 28))
+    print("logits shape:", tuple(out.shape))
+    print(m)

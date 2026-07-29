@@ -1,57 +1,60 @@
-"""MNIST 数据集加载器。
+"""MNIST 数据加载（PyTorch torchvision 版）。
 
-使用 TensorFlow 自带的 keras.datasets.mnist，无需手动下载。
-首次调用时会自动从 https://storage.googleapis.com 拉取数据。
+关键约定：
+- torchvision 的 MNIST 默认就是「白字黑底」，值域 [0,1]。
+- 训练侧：ToTensor() + 可选 Normalize((0.1307,), (0.3081,))。
+- 前端 preprocessMnist 也会把笔画反相成「白字黑底」。两边分布一致即可，
+  训练侧不要再做 1-x，否则双重反相会变成「黑字白底」，分布翻转。
+- 数据下载到 data/raw/MNIST/。
 """
 
 from __future__ import annotations
 
-import numpy as np
-import tensorflow as tf
+from pathlib import Path
+
+from torchvision import datasets, transforms
+
+# 标准 MNIST 归一化参数
+MNIST_MEAN = 0.1307
+MNIST_STD = 0.3081
 
 
-def load_mnist(normalize: bool = True, flatten: bool = False) -> dict:
-    """
-    加载 MNIST 数据集。
+def _build_transform(normalize: bool) -> transforms.Compose:
+    ops: list[transforms.Transform] = [transforms.ToTensor()]
+    if normalize:
+        ops.append(transforms.Normalize((MNIST_MEAN,), (MNIST_STD,)))
+    return transforms.Compose(ops)
 
-    Args:
-        normalize: 是否归一化到 [0, 1]
-        flatten: 是否展平为向量（True 给全连接，False 给 CNN）
+
+def get_mnist(data_root: Path, *, normalize: bool = True) -> dict:
+    """加载 MNIST train / test 数据集。
 
     Returns:
-        dict with keys:
-            - x_train, y_train: 训练集 (60000, 28, 28) / (60000,)
-            - x_test, y_test:   测试集 (10000, 28, 28) / (10000,)
-            - num_classes: 10
-            - input_shape: (28, 28) 或 (784,)
+        {
+            "train_dataset": torchvision Dataset（(tensor, label_int)）,
+            "test_dataset":  torchvision Dataset,
+            "num_classes":    10,
+            "input_shape":    (1, 28, 28),  # CHW
+            "class_names":    ["0", ..., "9"],
+        }
     """
-    (x_train, y_train), (x_test, y_test) = tf.keras.datasets.mnist.load_data()
+    raw_root = data_root / "raw"
+    raw_root.mkdir(parents=True, exist_ok=True)
+    tx = _build_transform(normalize)
 
-    # 转 float32
-    x_train = x_train.astype(np.float32)
-    x_test = x_test.astype(np.float32)
-
-    if normalize:
-        x_train /= 255.0
-        x_test /= 255.0
-
-    if flatten:
-        x_train = x_train.reshape(-1, 784)
-        x_test = x_test.reshape(-1, 784)
-        input_shape: tuple[int, ...] = (784,)
-    else:
-        # CNN 期望 (N, H, W, C)
-        x_train = x_train.reshape(-1, 28, 28, 1)
-        x_test = x_test.reshape(-1, 28, 28, 1)
-        input_shape = (28, 28, 1)
+    train_dataset = datasets.MNIST(
+        root=str(raw_root), train=True, download=True, transform=tx
+    )
+    test_dataset = datasets.MNIST(
+        root=str(raw_root), train=False, download=True, transform=tx
+    )
 
     return {
-        "x_train": x_train,
-        "y_train": y_train,
-        "x_test": x_test,
-        "y_test": y_test,
+        "train_dataset": train_dataset,
+        "test_dataset": test_dataset,
         "num_classes": 10,
-        "input_shape": input_shape,
+        "input_shape": (1, 28, 28),
+        "class_names": [str(i) for i in range(10)],
     }
 
 

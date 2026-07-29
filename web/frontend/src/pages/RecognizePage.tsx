@@ -1,65 +1,80 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import * as tf from '@tensorflow/tfjs'
 import { DrawingCanvas, type DrawingCanvasRef } from '../components/DrawingCanvas'
 import { LatexView } from '../components/LatexView'
+import { createMnistSession } from '../lib/tfjsSession'
+import { loadLabels } from '../lib/labels'
 
-/** TF.js 模型推理结果 */
+/** 推理结果 */
 interface PredictionResult {
   latex: string
   confidence: number
   source: 'tfjs' | 'python'
-  /** 完整 10 类概率（仅 TF.js 模式有） */
+  /** 完整 10 类概率（仅 tfjs 模式有） */
   probs?: number[]
 }
 
-const MNIST_CLASSES = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']
 const MODEL_URL = '/models/mnist/model.json'
+const LABELS_URL = '/models/mnist/labels.json'
 
-/** 识别页 - 端侧 TF.js 推理（MNIST 数字） */
+/** 识别页 - 端侧 TensorFlow.js 推理（MNIST 数字） */
 export function RecognizePage() {
   const canvasRef = useRef<DrawingCanvasRef>(null)
-  const [model, setModel] = useState<tf.LayersModel | null>(null)
-  const [modelLoading, setModelLoading] = useState(true)
-  const [modelError, setModelError] = useState<string | null>(null)
+  const [session, setSession] = useState<Awaited<ReturnType<typeof createMnistSession>> | null>(null)
+  const [labels, setLabels] = useState<string[]>([])
+  const [sessionLoading, setSessionLoading] = useState(true)
+  const [sessionError, setSessionError] = useState<string | null>(null)
   const [result, setResult] = useState<PredictionResult | null>(null)
   const [loading, setLoading] = useState(false)
   const [debugMode, setDebugMode] = useState(false)
   const [pythonResult, setPythonResult] = useState<PredictionResult | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  /** 加载 TF.js 模型 */
+  /** 加载 TF.js 模型 + labels.json（StrictMode-safe） */
   useEffect(() => {
     let cancelled = false
-    setModelLoading(true)
-    setModelError(null)
-    tf.loadLayersModel(MODEL_URL)
-      .then((m) => {
-        if (!cancelled) {
-          setModel(m)
-          setModelLoading(false)
-          console.log('✅ TF.js 模型加载完成')
+    setSessionLoading(true)
+    setSessionError(null)
+    ;(async () => {
+      try {
+        const [s, lbl] = await Promise.all([
+          createMnistSession(MODEL_URL),
+          loadLabels(LABELS_URL),
+        ])
+        if (cancelled) {
+          s.dispose()
+          return
         }
-      })
-      .catch((err) => {
+        setSession(s)
+        setLabels(lbl)
+        setSessionLoading(false)
+        console.log('✅ TF.js session ready')
+      } catch (e) {
         if (!cancelled) {
-          setModelError(err.message || '模型加载失败')
-          setModelLoading(false)
-          console.error('❌ 模型加载失败:', err)
+          const msg = e instanceof Error ? e.message : String(e)
+          console.error('❌ 模型加载失败:', e)
+          setSessionError(msg)
+          setSessionLoading(false)
         }
-      })
+      }
+    })()
     return () => {
       cancelled = true
     }
   }, [])
 
-  /** MNIST 风格预处理：找 bounding box → 居中 → 留白 → resize 28×28 */
-  const preprocessMnist = (pixels: Uint8Array, srcSize = 28): tf.Tensor => {
+  /**
+   * MNIST 风格预处理：找 bbox → 居中 → 缩放 → 28×28 raw bytes。
+   * 输入输出都是 Uint8Array(784)，框架无关。
+   */
+  const preprocessMnist = (pixels: Uint8Array, srcSize = 28): Uint8Array => {
     // 1. 找 bounding box（dark pixels）
-    let minX = srcSize, minY = srcSize, maxX = -1, maxY = -1
+    let minX = srcSize,
+      minY = srcSize,
+      maxX = -1,
+      maxY = -1
     for (let y = 0; y < srcSize; y++) {
       for (let x = 0; x < srcSize; x++) {
-        // pixels 越黑越小（digit 笔画 = dark = 小值）
         if (pixels[y * srcSize + x] < 128) {
           if (x < minX) minX = x
           if (y < minY) minY = y
@@ -69,9 +84,9 @@ export function RecognizePage() {
       }
     }
 
-    // 空画板
+    // 空画板 → 返回全零
     if (maxX < 0) {
-      return tf.zeros([1, 28, 28, 1])
+      return new Uint8Array(srcSize * srcSize)
     }
 
     // 2. 裁剪到 bounding box
@@ -90,7 +105,6 @@ export function RecognizePage() {
     const newW = Math.max(1, Math.round(w * scale))
     const newH = Math.max(1, Math.round(h * scale))
 
-    // 简单的最近邻缩放
     const resized = new Uint8Array(newW * newH)
     for (let y = 0; y < newH; y++) {
       for (let x = 0; x < newW; x++) {
@@ -101,45 +115,44 @@ export function RecognizePage() {
     }
 
     // 4. 居中放在 28×28 黑底上
-    const final = new Uint8Array(28 * 28)
-    const offsetX = Math.floor((28 - newW) / 2)
-    const offsetY = Math.floor((28 - newH) / 2)
+    const final = new Uint8Array(srcSize * srcSize)
+    const offsetX = Math.floor((srcSize - newW) / 2)
+    const offsetY = Math.floor((srcSize - newH) / 2)
     for (let y = 0; y < newH; y++) {
       for (let x = 0; x < newW; x++) {
-        final[(offsetY + y) * 28 + (offsetX + x)] = resized[y * newW + x]
+        final[(offsetY + y) * srcSize + (offsetX + x)] = resized[y * newW + x]
       }
     }
+    return final
+  }
 
-    // 5. 转 tensor：归一化到 [0, 1]，**反转**（MNIST 白字黑底）
-    return tf.tidy(() => {
-      const t = tf.tensor3d(Array.from(final), [28, 28, 1], 'float32')
-      const normalized = t.div(255.0)         // [0, 1]
-      const inverted = tf.sub(1, normalized)   // 黑底白字
-      return inverted.expandDims(0)            // [1, 28, 28, 1]
-    })
+  /** 28×28 raw → Float32Array(784)（归一化 + 反相） */
+  const buildInputArray = (preprocessed: Uint8Array): Float32Array => {
+    const f = new Float32Array(28 * 28)
+    for (let i = 0; i < preprocessed.length; i++) {
+      // 反相：训练数据是「白字黑底」，画板给的是「黑字白底」
+      f[i] = 1 - preprocessed[i] / 255
+    }
+    return f
   }
 
   /** 端侧推理 */
   const predictOnDevice = async (): Promise<PredictionResult> => {
-    if (!model) throw new Error('模型未加载')
+    if (!session) throw new Error('模型未加载')
     if (!canvasRef.current) throw new Error('画板未就绪')
+    if (labels.length === 0) throw new Error('标签未加载')
 
     const pixels = canvasRef.current.toGrayscalePixels(28)
-    const tensor = preprocessMnist(pixels, 28)
-
-    const pred = model.predict(tensor) as tf.Tensor
-    const probs = Array.from(await pred.data())
-
-    // 清理 tensor
-    tensor.dispose()
-    pred.dispose()
-
-    const maxIdx = probs.indexOf(Math.max(...probs))
+    const preprocessed = preprocessMnist(pixels, 28)
+    const input = buildInputArray(preprocessed)
+    const probs = await session.predict(input)
+    const probsArr = Array.from(probs)
+    const idx = probsArr.indexOf(Math.max(...probsArr))
     return {
-      latex: MNIST_CLASSES[maxIdx],
-      confidence: probs[maxIdx],
+      latex: labels[idx],
+      confidence: probsArr[idx],
       source: 'tfjs',
-      probs,
+      probs: probsArr,
     }
   }
 
@@ -182,8 +195,8 @@ export function RecognizePage() {
       <nav className="nav">
         <Link to="/">← 首页</Link>
         <h2>🎯 识别</h2>
-        <span style={{ fontSize: '0.85rem', color: model ? '#059669' : '#9ca3af' }}>
-          {modelLoading ? '⏳ 加载模型…' : model ? '✅ 模型就绪' : '❌ 未加载'}
+        <span style={{ fontSize: '0.85rem', color: session ? '#059669' : '#9ca3af' }}>
+          {sessionLoading ? '⏳ 加载模型…' : session ? '✅ 模型就绪' : '❌ 未加载'}
         </span>
       </nav>
 
@@ -194,7 +207,7 @@ export function RecognizePage() {
             <button onClick={() => canvasRef.current?.clear()}>清空</button>
             <button
               onClick={handleRecognize}
-              disabled={loading || !model}
+              disabled={loading || !session || labels.length === 0}
               className="primary"
             >
               {loading ? '识别中…' : '识别'}
@@ -212,12 +225,12 @@ export function RecognizePage() {
 
         <section className="result-section">
           <h3>结果</h3>
-          {modelError && <div className="alert error">模型加载失败: {modelError}</div>}
+          {sessionError && <div className="alert error">模型加载失败: {sessionError}</div>}
           {error && <div className="alert error">{error}</div>}
 
           {result && (
             <div className="result-card">
-              <div className="result-label">端侧 (TF.js)</div>
+              <div className="result-label">端侧 (TensorFlow.js)</div>
               <div className="result-formula">
                 <LatexView math={result.latex} displayMode={true} />
               </div>
@@ -255,7 +268,7 @@ export function RecognizePage() {
 
           {pythonResult && (
             <div className="result-card">
-              <div className="result-label">后端 (Python TF)</div>
+              <div className="result-label">后端 (Python)</div>
               <div className="result-formula">
                 <LatexView math={pythonResult.latex} displayMode={true} />
               </div>
@@ -263,7 +276,7 @@ export function RecognizePage() {
             </div>
           )}
 
-          {!result && !error && !modelError && (
+          {!result && !error && !sessionError && (
             <div className="empty">画数字后点击「识别」</div>
           )}
         </section>

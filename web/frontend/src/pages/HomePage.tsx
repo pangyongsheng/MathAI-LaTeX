@@ -13,7 +13,13 @@ export function HomePage() {
         <Link to="/recognize" className="card">
           <div className="card-icon">🎯</div>
           <h2>识别</h2>
-          <p>画公式 → 端侧 TF.js 识别 → LaTeX</p>
+          <p>画公式 → 端侧 ONNX Runtime 识别 → LaTeX</p>
+        </Link>
+
+        <Link to="/server-recognize" className="card">
+          <div className="card-icon">📡</div>
+          <h2>服务端识别</h2>
+          <p>画公式 → 后端 Python 推理 → LaTeX</p>
         </Link>
 
         <Link to="/annotate" className="card">
